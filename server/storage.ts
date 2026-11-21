@@ -345,6 +345,7 @@ export class DatabaseStorage implements IStorage {
       'descartes': 'Descartes',
       'dewey': 'Dewey',
       'dworkin': 'Andrea Dworkin',
+      'einstein': 'Einstein',
       'engels': 'Engels',
       'freud': 'Freud',
       'galileo': 'Galileo',
@@ -518,6 +519,7 @@ export class DatabaseStorage implements IStorage {
     
     // Custom titles for specific thinkers
     const customTitles: Record<string, string> = {
+      'einstein': 'Theoretical Physicist',
       'kuczynski': 'Epistemic Engineer',
       'lao_tzu': 'Taoist Philosopher',
     };
