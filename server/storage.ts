@@ -535,9 +535,9 @@ export class DatabaseStorage implements IStorage {
     
     const getLastName = (name: string): string => {
       if (name === 'Lao Tzu') return name;
-      if (name.includes(' Le Bon')) return 'Le Bon';
-      if (name.includes(' de La Rochefoucauld')) return 'La Rochefoucauld';
-      if (name.includes(' von Mises')) return 'von Mises';
+      if (name === 'Le Bon' || name.includes(' Le Bon')) return 'Le Bon';
+      if (name === 'La Rochefoucauld' || name.includes(' de La Rochefoucauld')) return 'La Rochefoucauld';
+      if (name === 'von Mises' || name.includes(' von Mises')) return 'von Mises';
       const parts = name.split(' ');
       return parts[parts.length - 1];
     };

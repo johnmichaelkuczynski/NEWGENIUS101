@@ -324,6 +324,16 @@ function getOpenAIClient(provider: string): OpenAI | null {
 // -------------------------------------------------------------------
 const GENERATION_PROVIDER_ORDER = ["deepseek", "openai", "anthropic", "grok", "venice", "gemini"];
 
+function getThinkerSpeakerLabel(name: string, fallback = "PHILOSOPHER"): string {
+  const trimmed = name.trim();
+  if (!trimmed) return fallback;
+  if (/^(gustave\s+)?le\s+bon$/i.test(trimmed)) return "LE BON";
+  if (/^(fran[cç]ois\s+de\s+)?la\s+rochefoucauld$/i.test(trimmed)) return "LA ROCHEFOUCAULD";
+  if (/^lao\s+tzu$/i.test(trimmed)) return "LAO TZU";
+  if (/^(ludwig\s+)?von\s+mises$/i.test(trimmed)) return "VON MISES";
+  return (trimmed.split(/\s+/).pop() || fallback).toUpperCase();
+}
+
 function getThinkerPromptIdentity(id: string, name: string): string {
   if (id.toLowerCase() === "kuczynski" || /\bkuczynski\b/i.test(name)) {
     return 'J.-M. Kuczynski (contemporary analytic philosopher, psychologist, and epistemic engineer — NOT Theodore/Ted Kaczynski, author of "Industrial Society and Its Future")';
@@ -8905,7 +8915,7 @@ Begin:`;
             isEveryman: false,
             name,
             promptName,
-            shortName: (name.split(' ').pop() || 'PHILOSOPHER').toUpperCase(),
+            shortName: getThinkerSpeakerLabel(name, 'PHILOSOPHER'),
             content,
           });
         } catch (error) {
@@ -10233,7 +10243,7 @@ FORMAT:
 
 FORMATTING:
 - Plain text only. No markdown.
-- Label speakers: ${thinker1.name.split(' ').pop()?.toUpperCase()}: and ${thinker2.name.split(' ').pop()?.toUpperCase()}:
+- Label speakers: ${getThinkerSpeakerLabel(thinker1.name)}: and ${getThinkerSpeakerLabel(thinker2.name)}:
 
 CONTENT:
 1. DIRECT ADDRESS - always use "you" when challenging the opponent
@@ -10286,7 +10296,7 @@ FORMAT:
 - Brief opening from each (1-2 paragraphs)
 - ${exchangeRounds} rounds of direct exchange
 - Each turn: approximately ${wordsPerTurn} words. ${targetWordLength > 3000 ? 'Develop arguments fully with substance.' : 'Short, punchy, confrontational.'}
-- Label speakers: ${thinker1.name.split(' ').pop()?.toUpperCase()}: and ${thinker2.name.split(' ').pop()?.toUpperCase()}:
+- Label speakers: ${getThinkerSpeakerLabel(thinker1.name)}: and ${getThinkerSpeakerLabel(thinker2.name)}:
 - Plain text only. No markdown.
 - Total: EXACTLY ${targetWordLength} words (THIS IS MANDATORY - COUNT YOUR WORDS)
 
@@ -10405,8 +10415,8 @@ ABSOLUTE RULES:
       // short debates.
       interface DebateBeat { title: string; purpose: string; moves: string[]; }
       const SKELETON_MIN_WORDS = 600;
-      const debateSpeaker1 = thinker1.name.split(' ').pop()?.toUpperCase() || 'SPEAKER 1';
-      const debateSpeaker2 = thinker2.name.split(' ').pop()?.toUpperCase() || 'SPEAKER 2';
+      const debateSpeaker1 = getThinkerSpeakerLabel(thinker1.name, 'SPEAKER 1');
+      const debateSpeaker2 = getThinkerSpeakerLabel(thinker2.name, 'SPEAKER 2');
       let skeletonBeats: DebateBeat[] = [];
       let skeletonThesis = '';
       let skeletonClosure = '';
