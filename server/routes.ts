@@ -9021,7 +9021,7 @@ Start directly with the topic or disagreement. NO preambles. Just get into it.
 - The dialogue has intellectual movement—ideas develop
 
 ### CLOSURE
-End with natural exhaustion of the topic, pointing toward further questions, or acknowledgment of remaining disagreement. NO forced lessons or moralizing wrap-ups.
+End with exactly one closing round (each speaker's final position, then Kuczynski's last word). After that, stop. Never restate or replay earlier exchanges. NO forced lessons or moralizing wrap-ups.
 
 ## STYLE REQUIREMENTS
 
@@ -9051,13 +9051,15 @@ Use CAPS for character names (${speakerNames.join(', ')}). Use proper paragraph 
 
 ## QUOTE REQUIREMENT
 
+Only quote a thinker if the quote is genuinely theirs; otherwise paraphrase in their voice without quotation marks.
+
 ${targetQuoteCount > 0
-  ? `⚠️ MANDATORY: Each thinker MUST include at least ${targetQuoteCount} verbatim quotes from THEIR OWN "=== REFERENCE MATERIAL FROM [THINKER] ===" section provided below — NEVER from Shared Library books by other authors. A "quote" means a direct, word-for-word excerpt from their own writings, clearly attributed (e.g. "As I wrote in [title]..." or integrated naturally into speech). Do NOT paraphrase and call it a quote. If the reference material is thin, use the best passages available and note the source.`
+  ? `⚠️ MANDATORY: Each thinker MUST include up to ${targetQuoteCount} verbatim quotes from THEIR OWN "=== REFERENCE MATERIAL FROM [THINKER] ===" section provided below — NEVER from Shared Library books by other authors. A "quote" means a direct, word-for-word excerpt from their own writings, clearly attributed (e.g. "As I wrote in [title]..." or integrated naturally into speech). Do NOT paraphrase and call it a quote. If the reference material is thin, paraphrase in their voice without quotation marks rather than inventing or misattributing a quote.`
   : `No specific quote count is required. Draw on each thinker's own reference material organically — thinkers may quote their own works when it feels natural, but are not obligated to. Never attribute a Shared Library book by another author to a participating thinker.`}
 
 ## FINAL INSTRUCTION
 
-Create a philosophically rigorous, psychologically realistic dialogue. The dialogue should feel like overhearing two real minds grappling with real ideas. Aim for approximately ${targetWordLength} words, but completing the planned arc and reaching genuine closure ALWAYS takes priority over hitting an exact count — never stop mid-thought to satisfy a word target.${elevenLabsMode ? `
+Create a philosophically rigorous, psychologically realistic dialogue. The dialogue should feel like overhearing real minds grappling with real ideas. Write at most ${targetWordLength} words — ${targetWordLength} words is a MAXIMUM, not a target, so stop as soon as the dialogue reaches its natural conclusion. End with exactly one closing round (each speaker's final position, then Kuczynski's last word). After that, stop. Never restate or replay earlier exchanges.${elevenLabsMode ? `
 
 ## ELEVENLABS-READY OUTPUT (THIS OVERRIDES ALL FORMATTING ABOVE)
 
@@ -9128,38 +9130,26 @@ RULES:
       let fullResponse = seedText;
       let totalWords = fullResponse.split(/\s+/).filter((w: string) => w.length > 0).length;
 
-      // When continuing, always produce at least one more chunk even if the
-      // partial already met the original target.
-      const WORDS_PER_CHUNK = 2500;
-      const MAX_CHUNKS = 50;
-      const generationTarget = isContinueMode && totalWords >= targetWordLength
-        ? totalWords + WORDS_PER_CHUNK
-        : targetWordLength;
-
-      console.log(`[Dialogue Creator] Target: ${targetWordLength} words${isContinueMode ? ` (CONTINUE from ${totalWords} existing words, generating up to ${generationTarget})` : ''}`);
+      const maxWordBudget = targetWordLength;
+      console.log(`[Dialogue Creator] Maximum length: ${maxWordBudget} words${isContinueMode ? ` (CONTINUE from ${totalWords} existing words)` : ''}`);
 
       // ---- Structural scaffolding (skeleton / arc planning) ----
-      // A naive "write more words" loop produces meandering dialogues with no
-      // beginning/middle/end. Except for very short dialogues, first plan a
-      // single unified arc (central tension, ordered beats, required closure)
-      // and make the generator follow it beat-by-beat, with the final segment
-      // delivering the planned ending so the dialogue feels complete.
       interface DialogueBeat { title: string; purpose: string; moves: string[]; }
       const SKELETON_MIN_WORDS = 600; // below this = "very very short" — skip scaffold
-      const useSkeleton = !isContinueMode && targetWordLength >= SKELETON_MIN_WORDS;
+      const useSkeleton = !isContinueMode && maxWordBudget >= SKELETON_MIN_WORDS;
       let skeletonBeats: DialogueBeat[] = [];
       let skeletonThesis = '';
       let skeletonClosure = '';
 
       if (useSkeleton) {
-        const beatCount = Math.min(12, Math.max(4, Math.round(targetWordLength / 450)));
+        const beatCount = Math.min(8, Math.max(4, Math.round(maxWordBudget / 600)));
         const planSystem = `You are the architect/dramaturge for a philosophical dialogue. Plan a single UNIFIED work with a real beginning, middle, and end — not a meandering chat.
 
 Return EXACT JSON only, no prose, with this shape:
 {
   "thesis": "the central question or tension that drives the whole dialogue (one sentence)",
   "beats": [ { "title": "short beat name", "purpose": "what this beat accomplishes in the arc", "moves": ["specific argumentative move or example", "..."] } ],
-  "closure": "how the dialogue ENDS — the resolution, crystallized disagreement, or earned insight that gives genuine closure"
+  "closure": "how the dialogue ENDS — one concise closing round (each speaker's final position, then Kuczynski's last word)"
 }
 
 REQUIREMENTS:
@@ -9171,7 +9161,7 @@ REQUIREMENTS:
           .map((p) => (p.isEveryman ? p.shortName : `${p.shortName} (${p.promptName})`))
           .concat(participants.length === 1 ? ['STUDENT'] : []);
         const planUser = `PARTICIPANTS: ${planParticipants.join('; ')}
-TARGET LENGTH: ~${targetWordLength} words
+MAXIMUM LENGTH: up to ${maxWordBudget} words (maximum, not a target to pad out)
 ${customInstructions && customInstructions.trim() ? `EXTRA INSTRUCTIONS: ${customInstructions.trim()}\n` : ''}SOURCE / TOPIC:
 ${truncatedSourceText.slice(0, 6000)}
 ${isSequelMode ? `\nThis is a SEQUEL. The arc must be built entirely around the NEW SOURCE TEXT above (a new chapter/passage). The prior dialogue is context only — plan beats that explore the NEW text, not the old one.\nPRIOR DIALOGUE (for context only; do NOT repeat it):\n${priorDialogueText.slice(-3000)}` : ''}
@@ -9197,8 +9187,8 @@ Plan the arc now. Return ONLY the JSON object.`;
         }
       }
 
-      // Inject the planned arc into the system prompt so every chunk knows the
-      // whole structure and where it is headed.
+      // Inject the planned arc into the system prompt so the single generation pass
+      // knows the whole structure and where it ends.
       if (skeletonBeats.length > 0) {
         const beatList = skeletonBeats
           .map((b, i) => `${i + 1}. ${b.title} — ${b.purpose}${b.moves.length ? `\n   moves: ${b.moves.join('; ')}` : ''}`)
@@ -9210,198 +9200,74 @@ This dialogue MUST be ONE unified work with a clear beginning, middle, and end.
 CENTRAL TENSION / THESIS: ${skeletonThesis || '(frame a clear central tension from the source)'}
 ORDERED BEATS:
 ${beatList}
-REQUIRED ENDING: ${skeletonClosure || 'Bring the central tension to a genuine, earned resolution or a crystallized disagreement.'}
+REQUIRED ENDING: ${skeletonClosure || 'End with exactly one closing round (each speaker\'s final position, then Kuczynski\'s last word). After that, stop.'}
 RULES:
 - Move through the beats IN ORDER; each beat advances the argument and does not restate earlier beats.
-- Build steadily toward the ending; the dialogue must feel COMPLETE, never abandoned mid-thought.
-- The final beat must deliver the REQUIRED ENDING above — real closure, no "to be continued", no trailing off.`;
+- End with exactly one closing round (each speaker's final position, then Kuczynski's last word). After that, stop. Never restate or replay earlier exchanges.`;
       }
 
-      // Chunked generation to reach target word count
-      let chunkNumber = 0;
-      // Tracks whether a chunk was flagged final and thus instructed to deliver
-      // the planned closure. A post-loop guard handles the case where an early
-      // chunk over-generates and ends the loop before any final chunk runs.
-      let closureDelivered = false;
-
-      while (totalWords < generationTarget && chunkNumber < MAX_CHUNKS) {
-        if (clientGone) { console.log('[Dialogue] Client disconnected; stopping generation'); break; }
-        chunkNumber++;
-        const remainingWords = generationTarget - totalWords;
+      // Single generation pass: requested length is a MAXIMUM, not a target to extend toward.
+      if (!clientGone) {
         const wordsBeforeChunk = totalWords;
-        let thisChunkIsFinal = false;
-        const chunkTarget = Math.min(WORDS_PER_CHUNK, remainingWords + 100);
-        const chunkMaxTokens = Math.ceil(chunkTarget * 1.5) + 500;
+        const remainingBudget = isContinueMode ? Math.max(400, maxWordBudget - totalWords) : maxWordBudget;
+        const maxTokens = Math.min(Math.ceil(remainingBudget * 1.5) + 500, 8000);
 
-        let chunkPrompt = "";
-        if (chunkNumber === 1 && !isContinueMode) {
-          chunkPrompt = userPrompt;
-        } else if (chunkNumber === 1 && isContinueMode) {
-          // Resuming a stalled stream: the text may be cut off mid-sentence.
-          // Pick up at the EXACT cutoff without repeating any prior words.
-          chunkPrompt = `This philosophical dialogue was interrupted mid-stream and may end mid-sentence or mid-word. Resume it by continuing from the EXACT point where the text below stops. Write approximately ${chunkTarget} more words.
+        let generationPrompt = "";
+        if (!isContinueMode) {
+          generationPrompt = userPrompt;
+        } else {
+          // Resuming a stalled stream: finish from the exact cutoff without extending to pad words.
+          generationPrompt = `This philosophical dialogue was interrupted mid-stream and may end mid-sentence or mid-word. Resume it from the EXACT point where the text below stops and bring it cleanly to its conclusion within at most ${remainingBudget} additional words (maximum, not a target).
 
 CRITICAL RULES:
 - Do NOT repeat, restate, or re-write any words, sentences, or speaker turns that already appear below.
 - If the last line is an incomplete sentence, simply finish that sentence and continue — do not start the turn over.
+- End with exactly one closing round (each speaker's final position, then Kuczynski's last word). After that, stop. Never restate or replay earlier exchanges.
 - Do NOT add any preamble, recap, or "continuing..." note. Output only the new continuation text.
 
 Here is the dialogue so far (it may stop abruptly):
 
 ${fullResponse.slice(-2000)}`;
-        } else {
-          chunkPrompt = `Continue this philosophical dialogue. Write approximately ${chunkTarget} more words.
-Do NOT repeat any exchanges already given. Continue naturally from where we left off:
-
-${fullResponse.slice(-2000)}
-
-Continue the dialogue with NEW exchanges:`;
         }
 
-        // Beat guidance for this segment: keep multi-chunk dialogues on the
-        // planned arc and ensure the final segment delivers genuine closure.
-        if (skeletonBeats.length > 0) {
-          const n = skeletonBeats.length;
-          const isFinalChunk = remainingWords <= WORDS_PER_CHUNK;
-          thisChunkIsFinal = isFinalChunk;
-          const progressBefore = Math.min(1, totalWords / generationTarget);
-          const progressAfter = Math.min(1, (totalWords + chunkTarget) / generationTarget);
-          let beatLo = Math.min(n - 1, Math.floor(progressBefore * n));
-          let beatHi = isFinalChunk ? n - 1 : Math.max(beatLo, Math.ceil(progressAfter * n) - 1);
-          beatHi = Math.min(n - 1, Math.max(beatLo, beatHi));
-          const segBeats = skeletonBeats.slice(beatLo, beatHi + 1);
-          const segList = segBeats
-            .map((b) => `• ${b.title}: ${b.purpose}${b.moves.length ? ` [${b.moves.join('; ')}]` : ''}`)
-            .join('\n');
-          chunkPrompt += `
-
---- ARC GUIDANCE FOR THIS SEGMENT ---
-${chunkNumber === 1 && !isContinueMode ? 'This is the OPENING: frame the central tension immediately and pull the reader straight in.\n' : ''}Cover these beats now, in order:
-${segList || '(continue the planned arc)'}
-${isFinalChunk
-  ? `\nThis is the FINAL segment. Land the planned ending: ${skeletonClosure || 'resolve or crystallize the central tension'}. Deliver genuine closure — do NOT trail off, summarize blandly, or set up a sequel.`
-  : `\nAdvance the argument with these beats; do NOT wrap up yet — later beats still remain.`}`;
-        }
-
-        // Guarantee a clean paragraph break at chunk seams so a new turn never
-        // glues onto the previous chunk's last word (e.g. "...debateJAMES:").
         const hadContentBeforeChunk = fullResponse.length > 0;
-        // When resuming a stalled stream the partial may end mid-sentence/mid-word,
-        // in which case the continuation should glue on directly (with a single
-        // space) rather than forcing a paragraph break that splits the sentence.
         const trimmedTail = fullResponse.replace(/\s+$/, '');
-        const endedMidSentence = chunkNumber === 1 && isContinueMode &&
+        const endedMidSentence = isContinueMode &&
           hadContentBeforeChunk && !/[.!?:;"'\u2019\u201d)\]]$/.test(trimmedTail);
-        let isFirstDeltaOfChunk = true;
+        let isFirstDelta = true;
 
-        for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, chunkPrompt, Math.min(chunkMaxTokens, 8000), 0.7, true)) {
-            if (isFirstDeltaOfChunk) {
-              isFirstDeltaOfChunk = false;
-              if (hadContentBeforeChunk) {
-                if (endedMidSentence) {
-                  // Mid-sentence resume: ensure exactly one space at the join, no line break.
-                  text = text.replace(/^\s+/, '');
-                  if (!fullResponse.endsWith(' ') && !/^[\s.,!?;:'")\]]/.test(text)) {
-                    fullResponse += ' ';
-                    res.write(`data: ${JSON.stringify({ content: ' ' })}\n\n`);
-                  }
-                } else {
-                  // Clean boundary: strip leading whitespace, enforce exactly one blank line.
-                  text = text.replace(/^\s+/, '');
-                  if (!fullResponse.endsWith('\n\n')) {
-                    const sep = fullResponse.endsWith('\n') ? '\n' : '\n\n';
-                    fullResponse += sep;
-                    res.write(`data: ${JSON.stringify({ content: sep })}\n\n`);
-                  }
+        for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, generationPrompt, maxTokens, 0.7, true)) {
+          if (clientGone) { console.log('[Dialogue] Client disconnected; stopping generation'); break; }
+          if (isFirstDelta) {
+            isFirstDelta = false;
+            if (hadContentBeforeChunk) {
+              if (endedMidSentence) {
+                text = text.replace(/^\s+/, '');
+                if (!fullResponse.endsWith(' ') && !/^[\s.,!?;:'")\]]/.test(text)) {
+                  fullResponse += ' ';
+                  res.write(`data: ${JSON.stringify({ content: ' ' })}\n\n`);
+                }
+              } else {
+                text = text.replace(/^\s+/, '');
+                if (!fullResponse.endsWith('\n\n')) {
+                  const sep = fullResponse.endsWith('\n') ? '\n' : '\n\n';
+                  fullResponse += sep;
+                  res.write(`data: ${JSON.stringify({ content: sep })}\n\n`);
                 }
               }
-              if (text.length === 0) continue;
             }
+            if (text.length === 0) continue;
+          }
 
-            fullResponse += text;
-            res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+          fullResponse += text;
+          res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
         }
 
         totalWords = fullResponse.split(/\s+/).filter((w: string) => w.length > 0).length;
-        if (totalWords <= wordsBeforeChunk) {
+        if (!clientGone && totalWords <= wordsBeforeChunk) {
           throw new Error("The dialogue provider returned no new text.");
         }
-        console.log(`[Dialogue Creator] Chunk ${chunkNumber}: ${totalWords} words total`);
-        // Only count closure as delivered once the FINAL chunk actually produced
-        // new content (a flagged-but-empty chunk must not suppress the fallback).
-        if (thisChunkIsFinal && totalWords > wordsBeforeChunk) {
-          closureDelivered = true;
-        }
-      }
-
-      // Closure guarantee: if a scaffold was planned but no chunk was ever
-      // flagged final (e.g. an earlier chunk over-generated and ended the loop),
-      // run one short closing segment so the dialogue lands its planned ending
-      // instead of stopping mid-arc.
-      if (skeletonBeats.length > 0 && !closureDelivered && !clientGone && !res.writableEnded) {
-        console.log('[Dialogue Creator] Closure not delivered by loop; generating forced closing segment');
-        const wordsBeforeClosure = totalWords;
-        // Emit a clean paragraph break for the new closing turn (shared by both
-        // the streamed closure and the deterministic fallback below).
-        const writeClosureSeam = () => {
-          if (fullResponse.length > 0 && !fullResponse.endsWith('\n\n')) {
-            const sep = fullResponse.endsWith('\n') ? '\n' : '\n\n';
-            fullResponse += sep;
-            res.write(`data: ${JSON.stringify({ content: sep })}\n\n`);
-          }
-        };
-        try {
-          const lastBeat = skeletonBeats[skeletonBeats.length - 1];
-          const closurePrompt = `Bring this philosophical dialogue to its planned close NOW. Continue naturally from where it stops below — do NOT repeat anything already said.
-
-FINAL BEAT: ${lastBeat.title}: ${lastBeat.purpose}${lastBeat.moves.length ? ` [${lastBeat.moves.join('; ')}]` : ''}
-REQUIRED ENDING: ${skeletonClosure || 'resolve or crystallize the central tension'}
-
-Write a short closing exchange (roughly 150-300 words) that delivers genuine closure — resolve or crystallize the central tension. Do NOT trail off or set up a sequel. End on a complete sentence.
-
-${elevenLabsMode
-  ? 'FORMAT (MANDATORY): Every line must be exactly "Speaker N: <text>" (e.g. "Speaker 1:", "Speaker 2:"). No narration, no stage directions, no markdown, no character names.'
-  : `FORMAT (MANDATORY): Label each turn with the speaker's name in CAPS followed by a colon (e.g. "${participants[0]?.shortName || 'SPEAKER'}:"). No narration or stage directions.`}
-
-Dialogue so far (continue from the end):
-${fullResponse.slice(-2000)}`;
-          let isFirstClosureDelta = true;
-          for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, closurePrompt, 800, 0.7, true)) {
-              if (isFirstClosureDelta) {
-                isFirstClosureDelta = false;
-                text = text.replace(/^\s+/, '');
-                // New closing turn: enforce a clean paragraph break at the seam.
-                writeClosureSeam();
-                if (text.length === 0) continue;
-              }
-              fullResponse += text;
-              res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
-          }
-          totalWords = fullResponse.split(/\s+/).filter((w: string) => w.length > 0).length;
-        } catch (closureErr) {
-          console.error('[Dialogue Creator] Forced-closure stream failed:', (closureErr as Error).message);
-        }
-        // Deterministic guarantee: if the closure stream threw or produced nothing,
-        // append an explicit closing turn derived from the planned closure so a
-        // scaffolded dialogue NEVER ends without a closure segment.
-        if (totalWords <= wordsBeforeClosure) {
-          console.log('[Dialogue Creator] Forced-closure stream yielded no content; appending deterministic closure');
-          // Emit a valid, in-character dialogue TURN (not raw narration) so the
-          // fallback never violates the dialogue/ElevenLabs speaker-label format.
-          // skeletonClosure is a stage-direction-style description of the ending,
-          // so it is NOT spoken verbatim — we use a generic in-character line.
-          const closerIdx = Math.max(0, participants.length - 1);
-          const closerLabel = elevenLabsMode
-            ? `Speaker ${closerIdx + 1}`
-            : (participants[closerIdx]?.shortName || 'SPEAKER');
-          const fallbackLine = 'Then let us end here — not with the tension dissolved, but with each of us seeing more clearly what the other has forced us to confront. That, perhaps, is the only honest conclusion.';
-          const fallbackTurn = `${closerLabel}: ${fallbackLine}`;
-          writeClosureSeam();
-          fullResponse += fallbackTurn;
-          res.write(`data: ${JSON.stringify({ content: fallbackTurn })}\n\n`);
-          totalWords = fullResponse.split(/\s+/).filter((w: string) => w.length > 0).length;
-        }
-        closureDelivered = true;
+        console.log(`[Dialogue Creator] Complete: ${totalWords} words (max ${maxWordBudget})`);
       }
 
       // If the client disconnected (Stop pressed / navigated away), skip all
@@ -9444,7 +9310,7 @@ STRICT RULES:
 DIALOGUE (it cuts off abruptly):
 ${fullResponse.slice(-1500)}`;
           let buf = '';
-          for await (const text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, tailPrompt, 400, 0.7)) {
+          for await (const text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, tailPrompt, 400, 0.7, true)) {
             buf += text;
           }
           // Only finish the CURRENT turn: drop anything from a new turn onward.
@@ -9478,7 +9344,7 @@ ${fullResponse.slice(-1500)}`;
         totalWords = fullResponse.split(/\s+/).filter((w: string) => w.length > 0).length;
       }
 
-      console.log(`[Dialogue Creator] Complete: ${totalWords} words in ${chunkNumber} chunks`);
+      console.log(`[Dialogue Creator] Complete: ${totalWords} words (max ${maxWordBudget})`);
 
       // Send final metadata
       res.write(`data: ${JSON.stringify({ 
