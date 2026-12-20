@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { libraryRequestScope, getLibraryContext, withLibraryContext, withoutLibraryContext } from "./library/context";
+import { libraryRequestScope, getLibraryContext, getLibrarySubjectContext, withLibraryContext, withoutLibraryContext } from "./library/context";
 import { registerLibraryRoutes } from "./library/routes";
 import { generateLibraryWork } from "./library/generate";
 import { z } from "zod";
@@ -324,9 +324,29 @@ function getOpenAIClient(provider: string): OpenAI | null {
 // -------------------------------------------------------------------
 const GENERATION_PROVIDER_ORDER = ["deepseek", "openai", "anthropic", "grok", "venice", "gemini"];
 
+function getThinkerPromptIdentity(id: string, name: string): string {
+  if (id.toLowerCase() === "kuczynski" || /\bkuczynski\b/i.test(name)) {
+    return 'J.-M. Kuczynski (contemporary analytic philosopher, psychologist, and epistemic engineer — NOT Theodore/Ted Kaczynski, author of "Industrial Society and Its Future")';
+  }
+  return name;
+}
+
+function getThinkerIdentityGuard(thinkerIds: string[]): string {
+  if (!thinkerIds.some((id) => id.toLowerCase() === "kuczynski")) return "";
+  return `
+
+## MANDATORY IDENTITY GUARD — J.-M. KUCZYNSKI
+- "KUCZYNSKI" is strictly J.-M. Kuczynski, the contemporary analytic philosopher, psychologist, and epistemic engineer (author of works on epistemology, philosophy of mind, language, logic, and psychology).
+- He is NOT Theodore/Ted Kaczynski (the Unabomber, author of "Industrial Society and Its Future").
+- NEVER attribute Ted Kaczynski's writings, quotations, or concepts ("the power process", "surrogate activity", "oversocialization", or any passage from "Industrial Society and Its Future") to KUCZYNSKI as his own views, manuscript, or voice.
+- KUCZYNSKI's own positions and verbatim quotations must come ONLY from J.-M. Kuczynski's reference material provided for KUCZYNSKI, never from Shared Library books by other authors.`;
+}
+
 /** Non-streaming: call an LLM and return the full response text. */
-async function callLLMPlan(system: string, user: string, maxTokens: number, temperature = 0.5): Promise<string> {
-  system = await withLibraryContext(system, user);
+async function callLLMPlan(system: string, user: string, maxTokens: number, temperature = 0.5, skipLibraryContext = false): Promise<string> {
+  if (!skipLibraryContext) {
+    system = await withLibraryContext(system, user);
+  }
   const providers = GENERATION_PROVIDER_ORDER.filter(isProviderAvailable);
   if (providers.length === 0) throw new Error("No AI provider configured");
   let lastErr: any;
@@ -365,9 +385,12 @@ async function* streamLLMText(
   system: string,
   user: string,
   maxTokens: number,
-  temperature = 0.7
+  temperature = 0.7,
+  skipLibraryContext = false
 ): AsyncGenerator<string> {
-  system = await withLibraryContext(system, user);
+  if (!skipLibraryContext) {
+    system = await withLibraryContext(system, user);
+  }
   const providers = GENERATION_PROVIDER_ORDER.filter(isProviderAvailable);
   if (providers.length === 0) throw new Error("No AI provider configured");
   let lastErr: any;
@@ -8834,8 +8857,10 @@ Begin:`;
         new Set([authorId1, authorId2, authorId3, authorId4].filter((id) => id && id !== 'none'))
       );
       interface DialogueParticipant {
+        id: string;
         isEveryman: boolean;
         name: string;
+        promptName: string;
         shortName: string;
         content: string;
       }
@@ -8844,7 +8869,7 @@ Begin:`;
       for (const aid of uniqueAuthorIds) {
         if (clientGone) return;
         if (aid === 'everyman') {
-          participants.push({ isEveryman: true, name: 'Everyman', shortName: 'EVERYMAN', content: '' });
+          participants.push({ id: 'everyman', isEveryman: true, name: 'Everyman', promptName: 'Everyman', shortName: 'EVERYMAN', content: '' });
           continue;
         }
 
@@ -8852,6 +8877,8 @@ Begin:`;
           const author = await storage.getThinker(aid);
           if (!author) continue;
           const name = author.name;
+          const displayName = author.id.toLowerCase() === 'kuczynski' ? 'J.-M. Kuczynski' : name;
+          const promptName = getThinkerPromptIdentity(author.id, name);
           sendDialogueEvent({ status: `Retrieving sources for ${name}…` });
           const normalizedAuthorName = normalizeAuthorName(name);
           console.log(`[Dialogue Creator] Participant: ${name} (normalized: ${normalizedAuthorName})`);
@@ -8865,7 +8892,7 @@ Begin:`;
           );
 
           if (relevantChunks.length > 0) {
-            content = `\n\n=== REFERENCE MATERIAL FROM ${name.toUpperCase()} ===\n\n`;
+            content = `\n\n=== REFERENCE MATERIAL FROM ${displayName.toUpperCase()} ===\n\n`;
             relevantChunks.forEach((chunk, index) => {
               content += `[Excerpt ${index + 1}] ${chunk.paperTitle}\n${chunk.content}\n\n`;
             });
@@ -8874,8 +8901,10 @@ Begin:`;
           }
 
           participants.push({
+            id: author.id,
             isEveryman: false,
             name,
+            promptName,
             shortName: (name.split(' ').pop() || 'PHILOSOPHER').toUpperCase(),
             content,
           });
@@ -8912,11 +8941,17 @@ Begin:`;
       const philosopherCount = participants.filter((p) => !p.isEveryman).length;
       const hasEveryman = participants.some((p) => p.isEveryman);
 
+      const participantIds = participants.map((p) => p.id);
+      const identityGuard = getThinkerIdentityGuard(participantIds);
+      const dialogueLibraryContext = await getLibrarySubjectContext(
+        `${truncatedSourceText}\n${customInstructions || ''}`
+      );
+
       const participantLines = participants
         .map((p) =>
           p.isEveryman
             ? `- **${p.shortName}**: A thoughtful, curious non-philosopher who asks genuine questions, raises common-sense objections, and misunderstands productively (not stupidly)`
-            : `- **${p.shortName}** (${p.name}): Use their actual philosophical positions, terminology, and intellectual style`
+            : `- **${p.shortName}** (${p.promptName}): Use their actual philosophical positions, terminology, and intellectual style`
         )
         .join('\n');
 
@@ -8951,7 +8986,7 @@ The philosopher speaks from their authentic perspective; the student draws them 
 You are the Dialogue Creator for the "Genius 101" app. Your purpose is to create authentic philosophical dialogue between the specified thinkers.
 
 ## DIALOGUE CONFIGURATION
-${configSection}
+${configSection}${identityGuard}${dialogueLibraryContext ? `\n${dialogueLibraryContext}` : ''}
 
 ## CRITICAL: WHAT YOUR DIALOGUES ARE NOT
 
@@ -9017,8 +9052,8 @@ Use CAPS for character names (${speakerNames.join(', ')}). Use proper paragraph 
 ## QUOTE REQUIREMENT
 
 ${targetQuoteCount > 0
-  ? `⚠️ MANDATORY: Each thinker MUST include at least ${targetQuoteCount} verbatim quotes from the reference material provided below. A "quote" means a direct, word-for-word excerpt from their writings, clearly attributed (e.g. "As I wrote in [title]..." or integrated naturally into speech). Do NOT paraphrase and call it a quote. If the reference material is thin, use the best passages available and note the source.`
-  : `No specific quote count is required. Draw on the reference material organically — thinkers may quote their own works when it feels natural, but are not obligated to.`}
+  ? `⚠️ MANDATORY: Each thinker MUST include at least ${targetQuoteCount} verbatim quotes from THEIR OWN "=== REFERENCE MATERIAL FROM [THINKER] ===" section provided below — NEVER from Shared Library books by other authors. A "quote" means a direct, word-for-word excerpt from their own writings, clearly attributed (e.g. "As I wrote in [title]..." or integrated naturally into speech). Do NOT paraphrase and call it a quote. If the reference material is thin, use the best passages available and note the source.`
+  : `No specific quote count is required. Draw on each thinker's own reference material organically — thinkers may quote their own works when it feels natural, but are not obligated to. Never attribute a Shared Library book by another author to a participating thinker.`}
 
 ## FINAL INSTRUCTION
 
@@ -9131,8 +9166,11 @@ REQUIREMENTS:
 - Produce EXACTLY ${beatCount} beats in dramatic order: an OPENING that frames the tension, a MIDDLE that develops and complicates it through real disagreement, and a final beat that lands the closure.
 - Each beat must ADVANCE the argument — no two beats may cover the same ground.
 - The arc must build toward the closure; the dialogue must feel finished, not abandoned.
-- Ground everything in the source/topic and the participants' actual views.`;
-        const planUser = `PARTICIPANTS: ${speakerNames.join(', ')}
+- Ground everything in the source/topic and the participants' actual views.${identityGuard}${dialogueLibraryContext ? `\n${dialogueLibraryContext}` : ''}`;
+        const planParticipants = participants
+          .map((p) => (p.isEveryman ? p.shortName : `${p.shortName} (${p.promptName})`))
+          .concat(participants.length === 1 ? ['STUDENT'] : []);
+        const planUser = `PARTICIPANTS: ${planParticipants.join('; ')}
 TARGET LENGTH: ~${targetWordLength} words
 ${customInstructions && customInstructions.trim() ? `EXTRA INSTRUCTIONS: ${customInstructions.trim()}\n` : ''}SOURCE / TOPIC:
 ${truncatedSourceText.slice(0, 6000)}
@@ -9140,7 +9178,7 @@ ${isSequelMode ? `\nThis is a SEQUEL. The arc must be built entirely around the 
 
 Plan the arc now. Return ONLY the JSON object.`;
         try {
-          const rawPlan = await callLLMPlan(planSystem, planUser, 2000, 0.5);
+          const rawPlan = await callLLMPlan(planSystem, planUser, 2000, 0.5, true);
           const jsonMatch = rawPlan.match(/\{[\s\S]*\}/);
           const parsedPlan = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
           if (parsedPlan && Array.isArray(parsedPlan.beats) && parsedPlan.beats.length > 0) {
@@ -9256,7 +9294,7 @@ ${isFinalChunk
           hadContentBeforeChunk && !/[.!?:;"'\u2019\u201d)\]]$/.test(trimmedTail);
         let isFirstDeltaOfChunk = true;
 
-        for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, chunkPrompt, Math.min(chunkMaxTokens, 8000), 0.7)) {
+        for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, chunkPrompt, Math.min(chunkMaxTokens, 8000), 0.7, true)) {
             if (isFirstDeltaOfChunk) {
               isFirstDeltaOfChunk = false;
               if (hadContentBeforeChunk) {
@@ -9328,7 +9366,7 @@ ${elevenLabsMode
 Dialogue so far (continue from the end):
 ${fullResponse.slice(-2000)}`;
           let isFirstClosureDelta = true;
-          for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, closurePrompt, 800, 0.7)) {
+          for await (let text of streamLLMText(DIALOGUE_SYSTEM_PROMPT, closurePrompt, 800, 0.7, true)) {
               if (isFirstClosureDelta) {
                 isFirstClosureDelta = false;
                 text = text.replace(/^\s+/, '');
@@ -9573,7 +9611,7 @@ These passages contain ${thinker.name}'s ACTUAL documented positions. You MUST g
 
       let INTERVIEW_SYSTEM_PROMPT = `# INTERVIEW CREATOR SYSTEM PROMPT
 
-You are generating an in-depth interview with ${thinker.name}. 
+You are generating an in-depth interview with ${getThinkerPromptIdentity(thinker.id, thinker.name)}. ${getThinkerIdentityGuard([thinker.id])}
 
 ## MANDATORY GROUNDING REQUIREMENT - READ THIS FIRST
 
@@ -10288,7 +10326,7 @@ Continue the interview with NEW questions and responses.${elevenLabsMode ? ' Mai
           ? paperText.slice(0, maxDocLength) + "\n\n[Document truncated for processing - showing first " + Math.round(maxDocLength/1000) + "k characters]"
           : paperText;
         
-        debatePrompt = `You are orchestrating a philosophical debate between ${thinker1.name} and ${thinker2.name}.
+        debatePrompt = `You are orchestrating a philosophical debate between ${getThinkerPromptIdentity(thinker1.id, thinker1.name)} and ${getThinkerPromptIdentity(thinker2.id, thinker2.name)}.${getThinkerIdentityGuard([thinker1.id, thinker2.id])}
 
 CRITICAL RULE: The thinkers must DIRECTLY ADDRESS EACH OTHER using "you" - NOT speak about each other in third person.
 
@@ -10526,8 +10564,8 @@ REQUIREMENTS:
 - Produce EXACTLY ${beatCount} beats in dramatic order: an OPENING that frames the conflict, a MIDDLE that escalates it through real disagreement, and a final beat that lands the closure.
 - Each beat must ADVANCE the argument — no two beats may cover the same ground.
 - The arc must build toward the closure; the debate must feel finished, not abandoned.
-- Ground everything in the topic and the two thinkers' actual views.`;
-        const planUser = `DEBATERS: ${thinker1.name} vs ${thinker2.name}
+- Ground everything in the topic and the two thinkers' actual views.${getThinkerIdentityGuard([thinker1.id, thinker2.id])}`;
+        const planUser = `DEBATERS: ${getThinkerPromptIdentity(thinker1.id, thinker1.name)} vs ${getThinkerPromptIdentity(thinker2.id, thinker2.name)}
 TARGET LENGTH: ~${targetWordLength} words
 TOPIC / SOURCE:
 ${planTopic}
